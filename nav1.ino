@@ -31,7 +31,7 @@ GyverOLED<SSH1106_128x64, OLED_BUFFER> oled;
 Preferences pref; 
 TinyGPSPlus gps;
 
-// Часовой пояс (смещение относительно UTC)
+// Часовой пояс (смещение относительно UTC, например +8 для Улан-Удэ/Иркутска)
 const int UTC_OFFSET = 8;
 
 bool lowBatWarningShown = false;
@@ -189,7 +189,6 @@ bool checkHold(Button &btn) {
 // SETUP
 // =========================================================================
 void setup() {
-  // Снимаем фиксацию пинов с прошлого сна
   gpio_hold_dis((gpio_num_t)GPS_TX_PIN);
   
   rtc_gpio_deinit(GPIO_NUM_17);
@@ -203,11 +202,9 @@ void setup() {
 
   initBuzzer();
 
-  // Инициализация UART GPS
   Serial1.begin(GPS_BAUD, SERIAL_8N1, GPS_RX_PIN, GPS_TX_PIN);
   Serial1.setRxBufferSize(1024);
 
-  // Будим GPS модуль (любой байт в UART заставляет u-blox проснуться из PMREQ)
   Serial1.println(); 
   Serial1.flush();
 
@@ -249,7 +246,6 @@ void loop() {
     lastActionTime = millis();
   }
 
-  // Автоматический уход в сон по таймауту бездействия
   if (currentState != STATE_NAV && currentState != STATE_CRITICAL_SLEEP) {
     if (millis() - lastActionTime >= INACTIVITY_TIMEOUT) {
       goToSleep();
@@ -294,17 +290,14 @@ void loop() {
 }
 
 // =========================================================================
-// ОПТИМИЗИРОВАННЫЙ ВЫХОД В DEEP SLEEP
+// ВЫХОД В DEEP SLEEP
 // =========================================================================
 void goToSleep() {
   Serial.println("Preparing for Deep Sleep...");
 
-  // 1. Отключаем звук
   ledcWrite(BUZZER_PIN, 0);
   ledcDetach(BUZZER_PIN);
 
-  // 2. Команда перевода u-blox NEO-6M в режим Backup / Sleep
-  // UBX-RXM-PMREQ (Sleep mode)
   uint8_t gpsSleepCmd[] = {
     0xB5, 0x62, 0x02, 0x41, 0x08, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00,
@@ -312,23 +305,19 @@ void goToSleep() {
   };
   Serial1.write(gpsSleepCmd, sizeof(gpsSleepCmd));
   Serial1.flush();
-  delay(50); // Даем время микросхеме GPS обработать пакет
+  delay(50); 
   Serial1.end();
 
-  // Отключаем и фиксируем пины UART GPS, чтобы они не наводили шум
   pinMode(GPS_TX_PIN, INPUT_PULLUP);
   pinMode(GPS_RX_PIN, INPUT_PULLUP);
   gpio_hold_en((gpio_num_t)GPS_TX_PIN);
 
-  // 3. Отключаем экран
   oled.clear();
   oled.update();
   oled.setPower(false);
 
-  // 4. Завершаем I2C
   Wire.end();
 
-  // 5. Ожидаем отпускания кнопок
   pinMode(BTN1_PIN, INPUT_PULLUP);
   pinMode(BTN2_PIN, INPUT_PULLUP);
   uint32_t releaseTimeout = millis();
@@ -336,7 +325,6 @@ void goToSleep() {
     delay(10);
   }
 
-  // 6. Настройка пробуждения от BTN2 (GPIO 17)
   rtc_gpio_init(GPIO_NUM_17);
   rtc_gpio_set_direction(GPIO_NUM_17, RTC_GPIO_MODE_INPUT_ONLY);
   rtc_gpio_pullup_en(GPIO_NUM_17);
@@ -347,9 +335,9 @@ void goToSleep() {
   Serial.println("Entering Deep Sleep now.");
   Serial.flush();
 
-  // 7. Сон
   esp_deep_sleep_start();
 }
+
 // =========================================================================
 // ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ И ОСТАЛЬНАЯ ЛОГИКА
 // =========================================================================
@@ -359,7 +347,7 @@ struct BatPoint {
 };
 
 const BatPoint BATTERY_LUT[] = {
-  {4.15f, 100.0f}, {4.05f, 90.0f}, {3.95f, 78.0f}, {3.88f, 66.0f},
+  {4.08f, 100.0f}, {4.05f, 90.0f}, {3.95f, 78.0f}, {3.88f, 66.0f},
   {3.82f, 54.0f},  {3.76f, 42.0f}, {3.70f, 28.0f}, {3.62f, 16.0f},
   {3.50f, 6.0f},   {3.30f, 0.0f}
 };
@@ -432,18 +420,18 @@ void handleLowBatWarning(bool b1_click, bool b2_click) {
     oled.clear();
     oled.rect(0, 0, 127, 63, OLED_STROKE);
     oled.setScale(1);
-    oled.setCursor(20, 1);
-    oled.print("WARNING: LOW BAT!");
+    oled.setCursor(12, 1);
+    oled.print("ВНИМАНИЕ: АКБ РАЗРЯЖЕН!");
     
     oled.setScale(2);
-    oled.setCursor(30, 3);
-    oled.print("BAT ");
+    oled.setCursor(22, 3);
+    oled.print("АКБ ");
     oled.print(currentBatteryPercent);
     oled.print("%");
 
     oled.setScale(1);
     oled.setCursor(10, 6);
-    oled.print("Press ANY key...");
+    oled.print("Нажмите любую кнопку");
     oled.update();
   }
 }
@@ -456,11 +444,11 @@ void handleCriticalSleep() {
   oled.clear();
   oled.rect(0, 0, 127, 63, OLED_STROKE);
   oled.setScale(1);
-  oled.setCursor(18, 2);
-  oled.print("CRITICAL POWER!");
+  oled.setCursor(16, 2);
+  oled.print("КРИТИЧЕСКИЙ ЗАРЯД!");
   oled.setScale(2);
   oled.setCursor(20, 4);
-  oled.print("BAT 0%");
+  oled.print("АКБ 0%");
   oled.update();
 
   uint32_t waitTimer = millis();
@@ -489,10 +477,10 @@ void handleMenu(bool b1_click, bool b2_click, bool b2_hold) {
 
       oled.clear();
       oled.setScale(1);
-      oled.setCursor(25, 3);
-      oled.print("Pt ");
+      oled.setCursor(15, 3);
+      oled.print("Точка Т");
       oled.print(menuCursor + 1);
-      oled.print(" Deleted!");
+      oled.print(" Удалена!");
       oled.update();
       delay(800);
 
@@ -556,7 +544,7 @@ void handleMenu(bool b1_click, bool b2_click, bool b2_hold) {
       oled.print(menuCursor == i ? ">" : " ");
       
       if (i < maxPoints) {
-        oled.print("P");
+        oled.print("Т");
         oled.print(i + 1);
         oled.print(":");
 
@@ -565,17 +553,17 @@ void handleMenu(bool b1_click, bool b2_click, bool b2_hold) {
           oled.print(",");
           oled.print(points[i].lng, 2);
         } else {
-          oled.print(" [---]");
+          oled.print(" [Пусто]");
         }
       } 
       else if (i == ITEM_ADD_NEW) {
-        oled.print("[+ Add New]");
+        oled.print("[+ Добавить]");
       } 
       else if (i == ITEM_CLOCK) {
-        oled.print("[ Clock / Time ]");
+        oled.print("[ Время / Часы ]");
       } 
       else if (i == ITEM_VOLUME) {
-        oled.print("[ Sound Volume ]");
+        oled.print("[ Громкость ]");
       }
 
       currentRow++;
@@ -586,17 +574,17 @@ void handleMenu(bool b1_click, bool b2_click, bool b2_hold) {
     
     if (menuCursor < maxPoints) {
       if (points[menuCursor].isSet) {
-        oled.print("Hold B2: Del Pt ");
+        oled.print("Удерж. B2: Удал. Т");
         oled.print(menuCursor + 1);
       } else {
-        oled.print("Point not saved");
+        oled.print("Точка не задана");
       }
     } else if (menuCursor == ITEM_ADD_NEW) {
-      oled.print("Click to add point");
+      oled.print("Нажмите для записи");
     } else if (menuCursor == ITEM_CLOCK) {
-      oled.print("Open GPS Clock");
+      oled.print("Открыть часы GPS");
     } else if (menuCursor == ITEM_VOLUME) {
-      oled.print("Set Sound Volume");
+      oled.print("Настройка звука");
     }
 
     oled.update();
@@ -627,13 +615,13 @@ void handleVolume(bool b1_click, bool b2_click) {
     drawBatteryAndSats(110, 0);
     oled.line(0, 9, 127, 9);
 
-    oled.setCursor(20, 2);
-    oled.print("SOUND VOLUME");
+    oled.setCursor(30, 2);
+    oled.print("ГРОМКОСТЬ");
 
     oled.setScale(2);
-    oled.setCursor(35, 4);
+    oled.setCursor(30, 4);
     if (soundVolume == 0) {
-      oled.print(" OFF ");
+      oled.print("ВЫКЛ");
     } else {
       if (soundVolume < 10) oled.print(" ");
       oled.print(soundVolume);
@@ -642,7 +630,7 @@ void handleVolume(bool b1_click, bool b2_click) {
 
     oled.setScale(1);
     oled.setCursor(0, 7);
-    oled.print("B1:Change | B2:Save");
+    oled.print("B1:Смена | B2:Сохранить");
     oled.update();
   }
 }
@@ -696,15 +684,15 @@ void handleTime(bool b1_click) {
 
   } else {
     oled.setScale(1);
-    oled.setCursor(12, 3);
-    oled.print("WAITING GPS TIME");
-    oled.setCursor(25, 5);
-    oled.print("SEARCHING...");
+    oled.setCursor(25, 3);
+    oled.print("ПОИСК ВРЕМЕНИ...");
+    oled.setCursor(30, 5);
+    oled.print("ЖДЕМ GPS Сигнал");
   }
 
   oled.setScale(1);
   oled.setCursor(0, 7);
-  oled.print("B1: Back to Menu");
+  oled.print("B1: Назад в меню");
   oled.update();
 }
 
@@ -729,10 +717,10 @@ void handleAdding(bool b1_click, bool b2_click) {
       toneDelete();
       oled.clear();
       oled.setScale(1);
-      oled.setCursor(10, 2);
-      oled.print("NO GPS SIGNAL!");
-      oled.setCursor(5, 4);
-      oled.print("Cannot save point");
+      oled.setCursor(15, 2);
+      oled.print("НЕТ СИГНАЛА GPS!");
+      oled.setCursor(10, 4);
+      oled.print("Точка не сохранена");
       oled.update();
       delay(1000);
       triggerRedraw();
@@ -746,20 +734,20 @@ void handleAdding(bool b1_click, bool b2_click) {
   oled.line(0, 9, 127, 9);
 
   oled.setCursor(0, 2);
-  oled.print("SAVE TO: Pt "); oled.print(targetPointIndex + 1);
+  oled.print("Сохран. в: Т"); oled.print(targetPointIndex + 1);
   
   oled.setCursor(0, 3);
-  oled.print("Lat: "); 
+  oled.print("Шир: "); 
   if (gps.location.isValid()) oled.print(myLat, 6);
-  else oled.print("SEARCHING...");
+  else oled.print("ПОИСК...");
   
   oled.setCursor(0, 4);
-  oled.print("Lon: "); 
+  oled.print("Дол: "); 
   if (gps.location.isValid()) oled.print(myLng, 6);
-  else oled.print("SEARCHING...");
+  else oled.print("ПОИСК...");
 
   oled.setCursor(0, 6);
-  oled.print("B1:Cancel | B2:OK");
+  oled.print("B1:Отмена | B2:ОК");
   oled.update();
 }
 
@@ -787,7 +775,7 @@ void handleNavigation(bool b1_hold) {
     oled.line(0, 9, 127, 9);
 
     oled.setCursor(0, 2);
-    oled.print("NAV: Pt "); oled.print(targetPointIndex + 1);
+    oled.print("НАВ: Точка Т"); oled.print(targetPointIndex + 1);
 
     if (gps.location.isValid()) {
       double distance = TinyGPSPlus::distanceBetween(
@@ -798,10 +786,10 @@ void handleNavigation(bool b1_hold) {
       if (distance <= ARRIVED_THRESHOLD) {
         oled.setCursor(0, 4);
         oled.setScale(2);
-        oled.print("ARRIVED!");
+        oled.print("ПРИБЫЛИ!");
         oled.setScale(1);
         oled.setCursor(0, 6);
-        oled.print("Dist: < "); oled.print((int)ARRIVED_THRESHOLD); oled.print("m");
+        oled.print("Дист: < "); oled.print((int)ARRIVED_THRESHOLD); oled.print("м");
       } 
       else {
         double targetCourse = TinyGPSPlus::courseTo(
@@ -814,20 +802,20 @@ void handleNavigation(bool b1_hold) {
         if (relativeAngle > 180.0)  relativeAngle -= 360.0;
 
         oled.setCursor(0, 3);
-        oled.print("Dist: ");
+        oled.print("Дист: ");
         if (distance > 1000) {
-          oled.print(distance / 1000.0, 1); oled.print(" km");
+          oled.print(distance / 1000.0, 1); oled.print(" км");
         } else {
-          oled.print((int)distance); oled.print(" m");
+          oled.print((int)distance); oled.print(" м");
         }
 
         oled.setCursor(0, 4);
-        oled.print("Tgt: "); oled.print((int)targetCourse); oled.print(" deg");
+        oled.print("Курс: "); oled.print((int)targetCourse); oled.print(" град");
         
         oled.setCursor(0, 5);
-        oled.print("Spd: "); 
+        oled.print("Скр: "); 
         oled.print(rawSpeed < 2.5 ? 0 : (int)rawSpeed); 
-        oled.print(" km/h");
+        oled.print(" км/ч");
 
         int centerX = 110; 
         int centerY = 38;  
@@ -855,11 +843,11 @@ void handleNavigation(bool b1_hold) {
       }
     } else {
       oled.setCursor(0, 4);
-      oled.print("WAITING GPS...");
+      oled.print("ПОИСК GPS...");
     }
 
     oled.setCursor(0, 7);
-    oled.print("Hold B1 for Menu");
+    oled.print("Удерж B1: В меню");
     oled.update();
   }
 }
@@ -914,17 +902,17 @@ void saveAllPoints() {
 void drawBatteryAndSats(int x, int yRow) {
   oled.setCursor(0, yRow);
   if (gps.satellites.isValid()) {
-    oled.print("Sat:");
+    oled.print("Спут:");
     oled.print(gps.satellites.value());
   } else {
-    oled.print("Sat:0");
+    oled.print("Спут:0");
   }
 
   bool isCharging = (digitalRead(CHG_DETECT_PIN) == HIGH);
 
-  oled.setCursor(x - 32, yRow);
+  oled.setCursor(x - 38, yRow);
   if (isCharging) {
-    oled.print(" CHG"); 
+    oled.print("ЗАРЯД"); 
   } else {
     if (currentBatteryPercent < 100) oled.print(" "); 
     if (currentBatteryPercent < 10)  oled.print(" ");
@@ -971,11 +959,11 @@ void showSplashScreen() {
 
   oled.setScale(1);
   oled.setCursor(45, 1);
-  oled.print("FOR LARISA"); 
+  oled.print(" ТЕСТ"); 
 
   oled.setScale(2);
   oled.setCursor(48, 3);
-  oled.print("UTAH"); 
+  oled.print("ЮТА"); 
 
   oled.line(10, 44, 117, 44);
   oled.update();
