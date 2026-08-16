@@ -963,7 +963,7 @@ void showSplashScreen() {
 
   oled.setScale(2);
   oled.setCursor(48, 3);
-  oled.print("ЮТА"); 
+  oled.print("ТЕСТ"); 
 
   oled.line(10, 44, 117, 44);
   oled.update();
