@@ -15,7 +15,7 @@ Educational pet project: Building an autonomous GPS navigator with ESP32-S3, u-b
 * **MCU:** ESP32-S3
 * **GPS Модуль:** u-blox NEO-6M (UART)
 * **Дисплей:** OLED 1.3" SSH1106 128x64 (I2C)
-* **Питание:** Li-Po аккумулятор + TP4056 + делитель напряжения для ADC (2 резистора по 10кОм)
+* **Питание:** Li-Po аккумулятор + TP4056 
 * **Управление:** Кнопочный ввод (Debounce + Hold logic)
 * **Звук:** Пьезодинамик (LEDC PWM)
 
